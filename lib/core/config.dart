@@ -4,7 +4,7 @@ const String kApi = '$kHost/api/mobile/';
 const String kPcApi = '${kApi}pc/';
 
 /// The workspace server (its own server, never stored in the CRM). Change this line to your new domain.
-const String kCbHost = 'https://your-new-domain.com';
+const String kCbHost = 'https://mrttrch.com/cobalt';
 const String kCbApi = '$kCbHost/api/m/';
 
 /// Every login name of the workspace ends with this mark (same as SPACE_USER_MARK on that server).
