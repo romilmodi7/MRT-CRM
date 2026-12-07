@@ -48,6 +48,7 @@ class _ThreadsScreenState extends State<ThreadsScreen> with WidgetsBindingObserv
   final _deb = Debouncer(Duration(milliseconds: 500));
   late final Poller _tick = Poller(Duration(seconds: 5), _load);
   String? _door;       // text that opened the private row
+  bool _doorCb = false; // the PIN opens the workspace (its own server) instead of the Desk
   bool _doorBusy = false;
   int _seq = 0;
 
@@ -143,24 +144,56 @@ class _ThreadsScreenState extends State<ThreadsScreen> with WidgetsBindingObserv
     final r = await PcApi.unlock(q);
     _doorBusy = false;
     if (!mounted || seq != _seq || _q.text.trim() != q) return;
+    if (r.ok && r.data is Map && (r.data as Map)['door'] == 'w') {
+      // workspace PIN: nothing more comes from the CRM; the workspace server is asked when the row is opened
+      PcApi.forget();
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _door = q;
+        _doorCb = true;
+      });
+      return;
+    }
     if (r.ok && r.data is Map && (r.data as Map)['token'] != null) {
+      PcApi.useDesk();
       PcApi.useOwner((r.data as Map)['token'].toString());
       PcApi.hasKey = (r.data as Map)['has_key'] != false;
       HapticFeedback.mediumImpact();
-      setState(() => _door = q);
+      setState(() {
+        _door = q;
+        _doorCb = false;
+      });
     }
   }
 
   Future<void> _openPrivate() async {
-    if (_door == null || PcApi.token == null) return;
+    if (_door == null) return;
+    final pin = _door!, cb = _doorCb;
+    if (!cb && PcApi.token == null) return;
     _q.clear();
-    setState(() => _door = null);
-    if (!await _privateKey()) {
+    setState(() {
+      _door = null;
+      _doorCb = false;
+    });
+    if (!await (cb ? _workspaceLogin(pin) : _privateKey())) {
       PcApi.forget();
       return;
     }
     if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomsScreen()));
+  }
+
+  /// Workspace: a remembered phone opens with the PIN alone; otherwise username + password are asked (the PIN goes along).
+  Future<bool> _workspaceLogin(String pin) async {
+    final slip = Session.getString('cb_slip');
+    if (slip != null && slip.isNotEmpty && await PcApi.cbLogin(slip: slip, pin: pin) == null) {
+      Push.sync();
+      return true;
+    }
+    if (!mounted) return false;
+    final ok = await askWorkspaceLogin(context, submit: (u, p, remember) => PcApi.cbLogin(username: u, password: p, pin: pin, remember: remember));
+    if (ok) Push.sync();
+    return ok;
   }
 
   /// The secret key that unlocks the private messages: the slip kept on this phone opens it by itself,
@@ -182,6 +215,7 @@ class _ThreadsScreenState extends State<ThreadsScreen> with WidgetsBindingObserv
     Api.post('logout');
     await Session.clearEmployee();
     await Session.remove('pc_slip');
+    await Session.remove('cb_slip');
     PcApi.forget();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => LoginScreen()), (_) => false);

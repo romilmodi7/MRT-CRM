@@ -142,6 +142,60 @@ class PcApi {
   static int roomId = 0;
   static void Function(String why)? onLocked;
 
+  /// Which server the private side talks to: the Desk (through the CRM) or the workspace server (kCbApi, direct).
+  static String base = kPcApi;
+  static bool get cb => base == kCbApi;
+  static void useDesk() => base = kPcApi;
+  static void useCobalt() => base = kCbApi;
+
+  /// A workspace login name (it ends with the mark): it must never be sent to the CRM.
+  static bool isCbName(String u) => u.trim().toLowerCase().endsWith(kCbMark.toLowerCase());
+
+  /// Workspace owner sign-in. First time on a phone: username + password + PIN. Remembered phone: slip + PIN.
+  /// Returns null when it worked, else the error text.
+  static Future<String?> cbLogin({String? username, String? password, String? slip, required String pin, bool remember = true}) async {
+    useCobalt();
+    final r = await _run(() => http.post(
+          _u('login'),
+          headers: {'Accept': 'application/json', 'User-Agent': kAppUserAgent, 'Content-Type': 'application/json'},
+          body: jsonEncode(slip != null ? {'slip': slip, 'pin': pin} : {'username': username, 'password': password, 'pin': pin, 'remember': remember}),
+        ));
+    if (r.ok && r.data is Map && (r.data as Map)['token'] != null) {
+      token = (r.data as Map)['token'].toString();
+      owner = true;
+      final s = (r.data as Map)['slip'];
+      if (s is String && s.isNotEmpty) {
+        await Session.setString('cb_slip', s);
+      } else if (slip == null) {
+        await Session.remove('cb_slip');
+      }
+      return null;
+    }
+    if (slip != null && r.code == 401) await Session.remove('cb_slip');   // signed out / password changed: ask again
+    return r.msg.isEmpty ? 'Could not sign in.' : r.msg;
+  }
+
+  /// A remembered workspace phone may hear and answer calls without the PIN (no messages). true = it worked.
+  static Future<bool> cbWake() async {
+    final slip = Session.getString('cb_slip');
+    if (slip == null || slip.isEmpty) return false;
+    final old = base;
+    useCobalt();
+    final r = await _run(() => http.post(
+          _u('wake'),
+          headers: {'Accept': 'application/json', 'User-Agent': kAppUserAgent, 'Content-Type': 'application/json'},
+          body: jsonEncode({'slip': slip}),
+        ));
+    if (r.ok && r.data is Map && (r.data as Map)['token'] != null) {
+      token = (r.data as Map)['token'].toString();
+      owner = true;
+      return true;
+    }
+    base = old;
+    if (r.code == 401) await Session.remove('cb_slip');
+    return false;
+  }
+
   static void useOwner(String t) {
     token = t;
     owner = true;
@@ -175,6 +229,7 @@ class PcApi {
     token = null;
     owner = false;
     roomId = 0;
+    base = kPcApi;
   }
 
   /// Path of a room endpoint for the current person.
@@ -203,7 +258,7 @@ class PcApi {
     }
   }
 
-  static Uri _u(String path, [Map<String, String>? q]) => Uri.parse(kPcApi + path).replace(queryParameters: q);
+  static Uri _u(String path, [Map<String, String>? q]) => Uri.parse(base + path).replace(queryParameters: q);
 
   /// for downloads done elsewhere (stickers)
   static Uri uri(String path) => _u(path);
@@ -217,8 +272,17 @@ class PcApi {
   static Future<ApiRes> delete(String path, [Map<String, dynamic>? body]) =>
       _run(() => http.delete(_u(path), headers: _h(), body: jsonEncode(body ?? {})));
 
-  /// Public: no token yet.
-  static Future<ApiRes> roomLogin(String user, String pass) => _run(() => http.post(
+  /// Public: no token yet. A workspace name (with the mark) goes to the workspace server, any other name to the CRM.
+  static Future<ApiRes> roomLogin(String user, String pass) {
+    if (isCbName(user)) {
+      useCobalt();
+    } else {
+      useDesk();
+    }
+    return _roomLogin(user, pass);
+  }
+
+  static Future<ApiRes> _roomLogin(String user, String pass) => _run(() => http.post(
         _u('room-login'),
         headers: {'Accept': 'application/json', 'User-Agent': kAppUserAgent, 'Content-Type': 'application/json'},
         body: jsonEncode({'username': user, 'password': pass}),
@@ -226,7 +290,7 @@ class PcApi {
 
   /// Needs the employee Bearer login (admin 3) + the PIN / master password.
   static Future<ApiRes> unlock(String q) => _run(() => http.post(
-        _u('unlock'),
+        Uri.parse('${kPcApi}unlock'),   // always the CRM (it answers which side the PIN opens)
         headers: Api._h(),
         body: jsonEncode({'q': q}),
       ));

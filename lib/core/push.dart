@@ -66,7 +66,19 @@ class Push {
       } else if (Session.roomToken != null) {
         await PcApi.post('room/push', body);
       }
+      // the workspace owner: its own server rings this phone for calls (nothing else is ever sent)
+      if (PcApi.cb && PcApi.owner && PcApi.token != null) {
+        await PcApi.post('push', body);
+      }
     } catch (_) {}
+  }
+
+  /// A workspace call arrived while the workspace is closed on this phone: a remembered phone may still hear it.
+  static Future<void> _wakeFor(Map<String, dynamic> d) async {
+    if (d['srv'] == 'cb' && PcApi.token == null && Session.roomToken == null) {
+      await PcApi.cbWake();
+    }
+    Calls.check();
   }
 
   /// Log out / sign out: this phone stops getting this person's notifications.
@@ -86,7 +98,7 @@ class Push {
     try {
       final d = r.data;
       if (d['kind'] == 'call') {
-        Calls.check();   // the call screen opens by itself
+        _wakeFor(Map<String, dynamic>.from(d));   // the call screen opens by itself
         return;
       }
       if (d['kind'] == 'private') return;   // private chat: never a banner or sound (the server does not send these any more)
@@ -128,7 +140,7 @@ class Push {
     final d = _tap;
     _tap = null;
     if (d != null && d['kind'] == 'call') {
-      Calls.check();   // tapped "Incoming voice call": show the call if it is still ringing
+      _wakeFor(d);   // tapped "Incoming voice call": show the call if it is still ringing
       return;
     }
     if (d == null || d['kind'] != 'chat' || Session.token == null) return;

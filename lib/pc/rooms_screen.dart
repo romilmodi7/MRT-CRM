@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/api.dart';
+import '../core/config.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/util.dart';
@@ -333,7 +334,7 @@ class _CreateSheetState extends State<_CreateSheet> {
                 SizedBox(height: 10),
                 TextField(controller: _owner, decoration: InputDecoration(hintText: 'Your name in this chat')),
                 SizedBox(height: 10),
-                TextField(controller: _user, autocorrect: false, decoration: InputDecoration(hintText: 'Login username (letters, numbers . _ -)')),
+                TextField(controller: _user, autocorrect: false, decoration: InputDecoration(hintText: 'Login username (letters, numbers . _ -)', suffixText: PcApi.cb ? kCbMark : null)),
                 SizedBox(height: 10),
                 TextField(controller: _pass, autocorrect: false, decoration: InputDecoration(hintText: 'Password (min 6)', suffixIcon: IconButton(icon: Icon(Icons.auto_awesome_rounded, color: C.accent2), onPressed: () => setState(() => _pass.text = _gen())))),
                 if (_err.isNotEmpty) Padding(padding: EdgeInsets.only(top: 10), child: Text(_err, style: TextStyle(color: Color(0xFFFFB3BB)))),

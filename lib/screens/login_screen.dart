@@ -71,6 +71,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       _busy = true;
       _err = '';
     });
+    // a workspace login name (it ends with the mark) goes only to the workspace server, never to the CRM
+    if (PcApi.isCbName(u)) {
+      await _roomLogin(u, p);
+      return;
+    }
     final r = await Api.login(u, p, _needCode ? _code.text.trim() : null);
     if (!mounted) return;
     if (r.ok && r.data is Map && (r.data as Map)['token'] != null) {
@@ -95,28 +100,35 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
     // not an employee? maybe a private-room login (username + password of one chat)
     if (r.code == 401 || r.code == 422) {
-      final rr = await PcApi.roomLogin(u, p);
-      if (!mounted) return;
-      if (rr.ok && rr.data is Map) {
-        final d = Map<String, dynamic>.from(rr.data as Map);
-        final tok = d.remove('token').toString();
-        await Session.saveRoom(tok, d);
-        PcApi.useGuest(tok);
-        PcApi.roomId = ((d['room'] as Map)['id'] as num).toInt();
-        Push.sync();
-        if (!mounted) return;
-        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RoomChatScreen(info: d)));
-        return;
-      }
-      setState(() {
-        _busy = false;
-        _err = 'Wrong username or password.';
-      });
+      await _roomLogin(u, p);
       return;
     }
     setState(() {
       _busy = false;
       _err = r.msg;
+    });
+  }
+
+  /// Room login (Desk through the CRM, or the workspace server when the name has the mark).
+  Future<void> _roomLogin(String u, String p) async {
+    final rr = await PcApi.roomLogin(u, p);
+    if (!mounted) return;
+    if (rr.ok && rr.data is Map) {
+      final d = Map<String, dynamic>.from(rr.data as Map);
+      final tok = d.remove('token').toString();
+      if (PcApi.cb) d['srv'] = 'cb';   // remembered, so the next start talks to the same server
+      await Session.saveRoom(tok, d);
+      PcApi.useGuest(tok);
+      PcApi.roomId = ((d['room'] as Map)['id'] as num).toInt();
+      Push.sync();
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RoomChatScreen(info: d)));
+      return;
+    }
+    PcApi.useDesk();
+    setState(() {
+      _busy = false;
+      _err = rr.code == 0 ? rr.msg : 'Wrong username or password.';
     });
   }
 

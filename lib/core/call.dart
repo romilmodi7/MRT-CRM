@@ -42,7 +42,13 @@ class CallApi {
   final int room;
   const CallApi(this.pc, this.room);
 
-  String _p(String p) => pc ? (PcApi.owner ? 'rooms/$room/api/call/$p' : 'room/api/call/$p') : 'call/$p';
+  String _p(String p) {
+    if (!pc) return 'call/$p';
+    if (!PcApi.owner) return 'room/api/call/$p';
+    // workspace owner: a call by its id lives at call/... (also works with the calls-only token); starting one needs the room
+    if (PcApi.cb && p != 'start') return 'call/$p';
+    return 'rooms/$room/api/call/$p';
+  }
 
   Future<ApiRes> get(String p) => pc ? PcApi.get(_p(p)) : Api.get(_p(p));
   Future<ApiRes> post(String p, [Map<String, dynamic>? b]) => pc ? PcApi.post(_p(p), b) : Api.post(_p(p), b);

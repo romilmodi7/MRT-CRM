@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'config.dart';
 import 'platform.dart';
 import 'theme.dart';
 import 'util.dart';
@@ -429,6 +430,86 @@ Future<bool> askSecretKey(BuildContext c, {required bool isNew, required Future<
             child: busy
                 ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : Text(isNew ? 'Make key' : 'Open', style: TextStyle(color: C.accent2, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      );
+    }),
+  );
+  return r == true;
+}
+
+/// Workspace owner sign-in (after the workspace PIN): username + password. [submit] returns an error text, or null when it worked.
+Future<bool> askWorkspaceLogin(BuildContext c, {required Future<String?> Function(String username, String password, bool remember) submit}) async {
+  final u = TextEditingController();
+  final p = TextEditingController();
+  var remember = true, busy = false, hide = true;
+  String? err;
+  final r = await showDialog<bool>(
+    context: c,
+    barrierDismissible: false,
+    builder: (dc) => StatefulBuilder(builder: (dc, set) {
+      Future<void> go() async {
+        var name = u.text.trim().toLowerCase();
+        if (busy || name.isEmpty || p.text.isEmpty) return;
+        if (!name.endsWith(kCbMark.toLowerCase())) name = '$name$kCbMark';
+        set(() {
+          busy = true;
+          err = null;
+        });
+        final e = await submit(name, p.text, remember);
+        if (!dc.mounted) return;
+        if (e == null) {
+          Navigator.pop(dc, true);
+        } else {
+          set(() {
+            busy = false;
+            err = e;
+          });
+        }
+      }
+
+      return AlertDialog(
+        backgroundColor: C.card2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text('Workspace sign-in'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: u,
+              autofocus: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              textCapitalization: TextCapitalization.none,
+              decoration: InputDecoration(hintText: 'Username', suffixText: kCbMark),
+            ),
+            TextField(
+              controller: p,
+              obscureText: hide,
+              enableSuggestions: false,
+              autocorrect: false,
+              decoration: InputDecoration(
+                hintText: 'Password',
+                suffixIcon: IconButton(icon: Icon(hide ? Icons.visibility_rounded : Icons.visibility_off_rounded), onPressed: () => set(() => hide = !hide)),
+              ),
+              onSubmitted: (_) => go(),
+            ),
+            CheckboxListTile(
+              value: remember,
+              onChanged: busy ? null : (v) => set(() => remember = v ?? true),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text('Remember on this phone (next time the PIN is enough)', style: TextStyle(fontSize: 14)),
+            ),
+            if (err != null) Text(err!, style: TextStyle(color: Colors.redAccent, fontSize: 13)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: busy ? null : () => Navigator.pop(dc, false), child: Text('Cancel')),
+          TextButton(
+            onPressed: busy ? null : go,
+            child: busy
+                ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text('Open', style: TextStyle(color: C.accent2, fontWeight: FontWeight.w700)),
           ),
         ],
       );

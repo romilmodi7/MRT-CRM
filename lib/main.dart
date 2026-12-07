@@ -103,6 +103,7 @@ class _BootState extends State<_Boot> {
       final rt = Session.roomToken;
       final info = Session.roomInfo;
       if (rt != null && info != null) {
+        if (info['srv'] == 'cb') PcApi.useCobalt();
         PcApi.useGuest(rt);
         PcApi.roomId = (((info['room'] as Map?)?['id']) as num?)?.toInt() ?? 0;
         final r = await PcApi.get('me').timeout(Duration(seconds: 8));
@@ -119,6 +120,8 @@ class _BootState extends State<_Boot> {
       // offline / slow server: still open the app (the screens retry by themselves)
       final info = Session.roomInfo;
       if (Session.roomToken != null && info != null) {
+        if (info['srv'] == 'cb') PcApi.useCobalt();
+        PcApi.useGuest(Session.roomToken!);
         next = RoomChatScreen(info: info);
       } else if (Session.token != null) {
         next = const ThreadsScreen();
